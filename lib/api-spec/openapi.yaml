@@ -1,0 +1,376 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: threads
+    description: Chat thread operations for the booking assistant
+  - name: doctors
+    description: Doctor directory
+  - name: bookings
+    description: Booking confirmation window operations
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /doctors:
+    get:
+      operationId: listDoctors
+      tags: [doctors]
+      summary: List doctors
+      description: Returns the clinic's doctor directory with specialties and accepted insurance plans
+      responses:
+        "200":
+          description: List of doctors
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Doctor"
+
+  /threads:
+    post:
+      operationId: createThread
+      tags: [threads]
+      summary: Start a new booking assistant conversation
+      description: Creates a new conversation thread and returns the hardcoded AI disclosure as the first message
+      responses:
+        "201":
+          description: Created thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadState"
+
+  /threads/{id}:
+    get:
+      operationId: getThread
+      tags: [threads]
+      summary: Resume a conversation thread
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Thread state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadState"
+        "404":
+          description: Thread not found
+
+  /threads/{id}/messages:
+    post:
+      operationId: sendMessage
+      tags: [threads]
+      summary: Send a user message to the booking assistant
+      description: >
+        Runs the message through the safety guardrail, escalation checks, and the
+        triage/booking agent, then returns the full updated thread state.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageInput"
+      responses:
+        "200":
+          description: Updated thread state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadState"
+        "404":
+          description: Thread not found
+
+  /threads/{id}/escalate:
+    post:
+      operationId: escalateThread
+      tags: [threads]
+      summary: Escalate to a human ("Talk to a person")
+      description: Always-available manual escalation, independent of the conversation state
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated thread state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadState"
+        "404":
+          description: Thread not found
+
+  /bookings/{id}/confirm:
+    post:
+      operationId: confirmBooking
+      tags: [bookings]
+      summary: Respond to the 24h pre-visit confirmation window
+      description: >
+        A "still coming" response marks the booking confirmed. A "need to move it"
+        response releases the slot and automatically reoffers it to the next
+        matching waitlist entry for that doctor and date, if any.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingConfirmationInput"
+      responses:
+        "200":
+          description: Updated booking
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "404":
+          description: Booking not found
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    Doctor:
+      type: object
+      required: [id, name, specialty, insurancePlans]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        specialty:
+          type: string
+        insurancePlans:
+          type: array
+          items:
+            type: string
+
+    BookingFieldConfidence:
+      type: string
+      enum: [verified, inferred, unconfirmed]
+
+    BookingField:
+      type: object
+      required: [value, confidence, reasonAsked]
+      properties:
+        value:
+          type: ["string", "null"]
+        confidence:
+          $ref: "#/components/schemas/BookingFieldConfidence"
+        reasonAsked:
+          type: ["string", "null"]
+
+    BookingDetails:
+      type: object
+      required:
+        [
+          reason,
+          specialty,
+          doctor,
+          date,
+          time,
+          email,
+          insurancePlan,
+          insuranceVerified,
+        ]
+      properties:
+        reason:
+          $ref: "#/components/schemas/BookingField"
+        specialty:
+          $ref: "#/components/schemas/BookingField"
+        doctor:
+          $ref: "#/components/schemas/BookingField"
+        date:
+          $ref: "#/components/schemas/BookingField"
+        time:
+          $ref: "#/components/schemas/BookingField"
+        email:
+          $ref: "#/components/schemas/BookingField"
+        insurancePlan:
+          $ref: "#/components/schemas/BookingField"
+        insuranceVerified:
+          type: boolean
+
+    SafetyState:
+      type: object
+      required:
+        [
+          redFlagDetected,
+          redFlagReason,
+          escalationRequested,
+          failedClarificationCount,
+        ]
+      properties:
+        redFlagDetected:
+          type: boolean
+        redFlagReason:
+          type: ["string", "null"]
+        escalationRequested:
+          type: boolean
+        failedClarificationCount:
+          type: integer
+
+    ChatMessage:
+      type: object
+      required: [id, role, text, eyebrow, safety, liveStatus, createdAt]
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          enum: [ai, user]
+        text:
+          type: string
+        eyebrow:
+          type: ["string", "null"]
+        safety:
+          type: boolean
+        liveStatus:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    Booking:
+      type: object
+      required:
+        [
+          id,
+          threadId,
+          doctorId,
+          doctorName,
+          date,
+          time,
+          patientEmail,
+          status,
+          confirmationStatus,
+        ]
+      properties:
+        id:
+          type: integer
+        threadId:
+          type: string
+        doctorId:
+          type: integer
+        doctorName:
+          type: string
+        date:
+          type: string
+        time:
+          type: string
+        patientEmail:
+          type: string
+        status:
+          type: string
+          enum: [confirmed, cancelled]
+        confirmationStatus:
+          type: string
+          enum: [pending, confirmed, needs_reschedule]
+
+    ThreadState:
+      type: object
+      required:
+        [
+          id,
+          disclosureShown,
+          escalationRequested,
+          safety,
+          bookingDetails,
+          transcriptSummary,
+          messages,
+          toolLog,
+          activeBooking,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        id:
+          type: string
+        disclosureShown:
+          type: boolean
+        escalationRequested:
+          type: boolean
+        safety:
+          $ref: "#/components/schemas/SafetyState"
+        bookingDetails:
+          $ref: "#/components/schemas/BookingDetails"
+        transcriptSummary:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+        toolLog:
+          type: array
+          items:
+            type: string
+        activeBooking:
+          oneOf:
+            - $ref: "#/components/schemas/Booking"
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    MessageInput:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+
+    BookingConfirmationInput:
+      type: object
+      required: [confirmed]
+      properties:
+        confirmed:
+          type: boolean
