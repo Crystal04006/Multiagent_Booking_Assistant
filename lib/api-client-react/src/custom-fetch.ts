@@ -15,7 +15,7 @@ const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 // Module-level configuration
 // ---------------------------------------------------------------------------
 
-let _baseUrl: string | null = import.meta.env.VITE_API_URL || null;
+let _baseUrl: string | null = (typeof window !== "undefined" ? (window as any).process?.env?.VITE_API_URL : null) || (import.meta as any).env?.VITE_API_URL || "https://multiagent-booking-assistant.onrender.com";
 let _authTokenGetter: AuthTokenGetter | null = null;
 
 /**
